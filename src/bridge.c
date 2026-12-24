@@ -43,6 +43,31 @@ static const int16_t axis_scale[BRIDGE_NUM_AXES] = BRIDGE_AXIS_SCALE_PERCENT;
 
 #define SRC_BUTTON_BYTES (BRIDGE_MAX_SRC_BUTTONS / 8)
 
+bridge_key_log_t bridge_key_log;
+bridge_raw_log_t bridge_raw_log;
+
+#if BRIDGE_ENTERPRISE
+/* The SpacePilot's +/- keys; percent, multiplied with BRIDGE_AXIS_SCALE_PERCENT */
+static const uint16_t speed_steps[] = { 20, 35, 50, 70, 100, 140, 200, 300 };
+#define SPEED_DEFAULT 4
+static uint8_t speed = SPEED_DEFAULT;
+#endif
+
+static void key_pressed(int bit, uint8_t dst)
+{
+    uint8_t *e = bridge_key_log.entry[bridge_key_log.count++ % 32];
+    e[0] = (uint8_t) bit;
+    e[1] = dst;
+#if BRIDGE_ENTERPRISE
+    if (dst == BRIDGE_DST_SPEED_UP && speed + 1u < sizeof(speed_steps) / sizeof(speed_steps[0])) {
+        speed++;
+    } else if (dst == BRIDGE_DST_SPEED_DOWN && speed > 0) {
+        speed--;
+    }
+    bridge_key_log.speed_percent10 = (uint8_t) (speed_steps[speed] / 10);
+#endif
+}
+
 static struct {
     const bridge_source_desc_t *src;
     uint8_t btn_lut[BRIDGE_MAX_SRC_BUTTONS]; /* source bit -> destination bit / SMP_NONE */
@@ -81,7 +106,7 @@ static void build_button_lut(const bridge_source_desc_t *d)
 {
     memset(st.btn_lut, SMP_NONE, sizeof(st.btn_lut));
     for (size_t i = 0; i < d->map_len; i++) {
-        if (d->map[i].src < BRIDGE_MAX_SRC_BUTTONS && d->map[i].dst < 32) {
+        if (d->map[i].src < BRIDGE_MAX_SRC_BUTTONS) {
             st.btn_lut[d->map[i].src] = d->map[i].dst;
         }
     }
@@ -114,6 +139,11 @@ void bridge_init(void)
 {
     memset(&st, 0, sizeof(st));
     memset(st.btn_lut, SMP_NONE, sizeof(st.btn_lut));
+    memset(&bridge_key_log, 0, sizeof(bridge_key_log));
+#if BRIDGE_ENTERPRISE
+    speed = SPEED_DEFAULT;
+    bridge_key_log.speed_percent10 = 10;
+#endif
 }
 
 bool bridge_source_attach(uint16_t vid, uint16_t pid)
@@ -162,6 +192,9 @@ static int16_t process_axis(uint8_t axis, int32_t v)
     }
 #endif
     v = (v * axis_scale[axis]) / 100;
+#if BRIDGE_ENTERPRISE
+    v = (v * speed_steps[speed]) / 100;
+#endif
     if (axis_invert[axis]) {
         v = -v;
     }
@@ -220,6 +253,11 @@ static void update_buttons(const uint8_t *p, uint16_t n)
     if (memcmp(raw, st.src_buttons, sizeof(raw)) == 0) {
         return; /* no change, nothing to remap */
     }
+    for (int bit = 0; bit < SRC_BUTTON_BYTES * 8; bit++) {
+        if ((raw[bit / 8] & ~st.src_buttons[bit / 8]) >> (bit % 8) & 1) {
+            key_pressed(bit, st.btn_lut[bit]);
+        }
+    }
     memcpy(st.src_buttons, raw, sizeof(raw));
 
     uint32_t mapped = 0;
@@ -233,7 +271,7 @@ static void update_buttons(const uint8_t *p, uint16_t n)
                 int bit = byte * 8 + k;
                 uint8_t dst = st.btn_lut[bit];
                 LOG(" %d%s", bit, dst == SMP_NONE ? "(unmapped)" : "");
-                if (dst != SMP_NONE) {
+                if (dst < 32) {
                     mapped |= 1u << dst;
                 }
             }
@@ -251,6 +289,15 @@ void bridge_source_report(const uint8_t *report, uint16_t len, uint32_t now_ms)
     const uint8_t id = report[0];
     const uint8_t *p = report + 1;
     const uint16_t n = len - 1;
+
+    if (id != SRC_REPORT_TRANSLATION && id != SRC_REPORT_ROTATION) {
+        const int slot = bridge_raw_log.count % 8;
+        const size_t max = sizeof(bridge_raw_log.entry[0].data);
+        memset(&bridge_raw_log.entry[slot], 0, sizeof(bridge_raw_log.entry[0]));
+        bridge_raw_log.entry[slot].len = (uint8_t) (len < 255 ? len : 255);
+        memcpy(bridge_raw_log.entry[slot].data, report, len < max ? len : max);
+        bridge_raw_log.count++; /* last, the entry is complete now */
+    }
 
 #if BRIDGE_DEBUG >= 2
     printf("bridge: rx id=%u len=%u:", id, n);
@@ -321,6 +368,19 @@ static void pack_buttons(uint8_t *buf, uint32_t buttons)
 {
     for (int i = 0; i < BRIDGE_BUTTONS_REPORT_LEN; i++) {
         buf[i] = (uint8_t) (buttons >> (8 * i));
+    }
+}
+
+void bridge_pack_keys(uint32_t buttons, bool long_press, uint8_t buf[ENT_KEYS_REPORT_LEN])
+{
+    int n = 0;
+    memset(buf, 0, ENT_KEYS_REPORT_LEN);
+    for (int bit = 0; bit < 32 && n < ENT_KEYS_REPORT_LEN; bit++) {
+        if ((buttons & (1u << bit)) && (bit == V3DK_LEFT) == long_press) {
+            /* Left is the long press of Right */
+            buf[n] = (uint8_t) ((bit == V3DK_LEFT ? V3DK_RIGHT : bit) + 1);
+            n += 2;
+        }
     }
 }
 

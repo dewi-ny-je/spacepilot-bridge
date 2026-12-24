@@ -18,6 +18,7 @@
 
 #include "bridge.h"
 #include "buttons.h"
+#include "config.h"
 
 /*
  * Map A: devices that number their keys with 3Dconnexion's V3DK codes
@@ -94,6 +95,13 @@ static const bridge_button_pair_t map_spacepilot[] = {
     { SP_2,      SMP_2     },
     { SP_3,      SMP_3     },
     { SP_4,      SMP_4     },
+#if BRIDGE_ENTERPRISE /* has these keys too, with the same V3DK bits */
+    { SP_5,      V3DK_5    },
+    { SP_6,      V3DK_6    },
+    { SP_L,      V3DK_LEFT },
+    { SP_PLUS,   BRIDGE_DST_SPEED_UP   },
+    { SP_MINUS,  BRIDGE_DST_SPEED_DOWN },
+#endif
     { SP_T,      SMP_T     },
     { SP_R,      SMP_R     },
     { SP_F,      SMP_F     },

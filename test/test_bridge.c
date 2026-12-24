@@ -343,11 +343,16 @@ static void test_buttons_spacepilot_classic_3_byte(void)
     reset();
     uint32_t t = attach_and_settle(0x046d, 0xc625);
 
-    /* Panel -> Menu, 3D lock -> Rotation lock, key 5 -> nothing; 3-byte report */
+    /* Panel -> Menu, 3D lock -> Rotation lock; key 5 exists on the Enterprise
+     * only; 3-byte report */
     src_buttons((1u << SP_PANEL) | (1u << SP_3DLOCK) | (1u << SP_5), 3, t);
     bridge_task(t);
     CHECK(num_sent == 1);
+#if BRIDGE_ENTERPRISE
+    CHECK(buttons_of(&sent[0]) == ((1u << SMP_MENU) | (1u << SMP_ROT) | (1u << V3DK_5)));
+#else
     CHECK(buttons_of(&sent[0]) == ((1u << SMP_MENU) | (1u << SMP_ROT)));
+#endif
 }
 
 static void test_busy_endpoint_retries(void)
@@ -519,6 +524,44 @@ static void test_sequential_map(void)
     CHECK(buttons_of(&sent[0]) == (1u << SMP_ROT));
 }
 
+#if BRIDGE_ENTERPRISE
+static void test_speed_keys(void)
+{
+    printf("test_speed_keys\n");
+    reset();
+    uint32_t t = attach_and_settle(0x046d, 0xc625);
+    src_buttons(1u << SP_PLUS, 3, t);
+    bridge_task(t);
+    CHECK(num_sent == 0); /* handled in the bridge */
+    CHECK(bridge_key_log.count == 1 && bridge_key_log.entry[0][0] == SP_PLUS);
+    CHECK(bridge_key_log.speed_percent10 == 14);
+    const uint8_t r[13] = { 1, 100, 0 };
+    bridge_source_report(r, sizeof(r), t + 100);
+    bridge_task(t + 100);
+    CHECK(num_sent == 1 && sent[0].data[0] == 140);
+    for (int i = 0; i < 20; i++) {
+        src_buttons(0, 3, t + 101);
+        src_buttons(1u << SP_MINUS, 3, t + 101);
+    }
+    CHECK(bridge_key_log.speed_percent10 == 2);
+}
+#endif
+
+static void test_enterprise_key_numbers(void)
+{
+    printf("test_enterprise_key_numbers\n");
+    uint8_t k[ENT_KEYS_REPORT_LEN];
+    const uint32_t b = (1u << V3DK_MENU) | (1u << V3DK_LEFT) | (1u << V3DK_1) | (1u << V3DK_ROTATE);
+    bridge_pack_keys(b, false, k);
+    CHECK(k[0] == 1 && k[2] == 13 && k[4] == 27 && k[6] == 0 && k[1] == 0);
+    bridge_pack_keys(b, true, k);
+    CHECK(k[0] == 5 && k[2] == 0);
+    bridge_pack_keys(0xffffffffu, false, k); /* more than fit */
+    CHECK(k[10] == 7 && k[11] == 0);
+    bridge_pack_keys(0, false, k);
+    CHECK(k[0] == 0);
+}
+
 static void test_enterprise_wide_button_report(void)
 {
     printf("test_enterprise_wide_button_report\n");
@@ -556,6 +599,10 @@ int main(void)
     test_fix_yz_axes();
     test_sequential_map();
     test_enterprise_wide_button_report();
+    test_enterprise_key_numbers();
+#if BRIDGE_ENTERPRISE
+    test_speed_keys();
+#endif
     test_initial_zero_frames();
     test_translation_and_rotation_combined();
     test_translation_only_flushes_after_coalesce();
