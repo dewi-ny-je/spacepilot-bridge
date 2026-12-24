@@ -16,6 +16,10 @@
 #include "bridge.h"
 #include "config.h"
 #include "usb_host.h"
+#if BRIDGE_ENTERPRISE
+#include "enterprise.h"
+#include "lcd.h"
+#endif
 
 static inline uint32_t now_ms(void)
 {
@@ -51,6 +55,17 @@ static void status_led_task(uint32_t now)
 #endif
 }
 
+static void poll_all(void)
+{
+    tud_task();
+    tuh_task();
+    usb_host_task();
+
+    uint32_t now = now_ms();
+    bridge_task(now);
+    status_led_task(now);
+}
+
 int main(void)
 {
     /* Pico-PIO-USB needs a system clock that is a multiple of 12 MHz */
@@ -63,6 +78,10 @@ int main(void)
 
     status_led_init();
     bridge_init();
+#if BRIDGE_ENTERPRISE
+    lcd_init();
+    lcd_test_pattern(); /* until the computer sends something */
+#endif
 
     /* host on the PIO port */
     pio_usb_configuration_t pio_cfg = PIO_USB_DEFAULT_CONFIG;
@@ -82,13 +101,10 @@ int main(void)
     tusb_init(BOARD_TUH_RHPORT, &host_init);
 
     while (true) {
-        tud_task();
-        tuh_task();
-        usb_host_task();
-
-        uint32_t now = now_ms();
-        bridge_task(now);
-        status_led_task(now);
+        poll_all();
+#if BRIDGE_ENTERPRISE
+        enterprise_task(poll_all);
+#endif
     }
 
     return 0;

@@ -1,6 +1,9 @@
 build/
 build-*/
 test/test_bridge
+test/test_bridge_ent
+test/test_lcd
+__pycache__/
 *.o
 *.uf2
 *.elf

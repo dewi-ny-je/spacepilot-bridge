@@ -13,6 +13,17 @@
 /* Identity presented to the computer                                        */
 /* ------------------------------------------------------------------------- */
 
+/* Set by CMake for the spacepilot_enterprise target: pose as a SpaceMouse
+ * Enterprise (256f:c633) and show its screen on the SpacePilot's LCD. */
+#ifndef BRIDGE_ENTERPRISE
+#define BRIDGE_ENTERPRISE 0
+#endif
+#if BRIDGE_ENTERPRISE
+#define BRIDGE_USB_PID 0xc633
+#define BRIDGE_USB_BCD_DEVICE 0x0442
+#define BRIDGE_USB_PRODUCT "SpaceMouse Enterprise"
+#endif
+
 /* 3Dconnexion, "SpaceMouse Pro Wireless (cabled)".  0xc632 would be the
  * wireless receiver, 0xc638 the Bluetooth edition. */
 #ifndef BRIDGE_USB_VID

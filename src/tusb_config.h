@@ -40,11 +40,22 @@ extern "C" {
 
 #define CFG_TUD_ENDPOINT0_SIZE 64
 
+#if BRIDGE_ENTERPRISE
+#define CFG_TUD_HID 2     /* mouse + diagnostics */
+#else
 #define CFG_TUD_HID 1
+#endif
 #define CFG_TUD_CDC 0
 #define CFG_TUD_MSC 0
 #define CFG_TUD_MIDI 0
+#if BRIDGE_ENTERPRISE
+#define CFG_TUD_VENDOR 1  /* the display */
+#define CFG_TUD_VENDOR_EPSIZE 64
+#define CFG_TUD_VENDOR_RX_BUFSIZE 1024
+#define CFG_TUD_VENDOR_TX_BUFSIZE 64
+#else
 #define CFG_TUD_VENDOR 0
+#endif
 
 #define CFG_TUD_HID_EP_BUFSIZE 64
 

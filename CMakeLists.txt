@@ -33,7 +33,7 @@ if (NOT TARGET tinyusb_pico_pio_usb)
     message(FATAL_ERROR "tinyusb_pico_pio_usb target missing; is the pico-sdk TinyUSB submodule initialised?")
 endif()
 
-add_executable(spacepilot_bridge
+set(BRIDGE_SOURCES
     src/main.c
     src/bridge.c
     src/usb_descriptors.c
@@ -41,16 +41,32 @@ add_executable(spacepilot_bridge
     src/usb_host.c
 )
 
-target_include_directories(spacepilot_bridge PRIVATE src)
+# spacepilot_bridge:     poses as a SpaceMouse Pro Wireless
+# spacepilot_enterprise: poses as a SpaceMouse Enterprise and shows its screen
+#                        on the original SpacePilot's LCD
+add_executable(spacepilot_bridge ${BRIDGE_SOURCES})
+add_executable(spacepilot_enterprise ${BRIDGE_SOURCES}
+    src/enterprise.c
+    src/lcd.c
+    src/inflate.c
+)
+target_compile_definitions(spacepilot_enterprise PRIVATE
+    BRIDGE_ENTERPRISE=1
+    PICO_STACK_SIZE=0x1000   # USB is polled from within the frame decoder
+)
+
+foreach (fw spacepilot_bridge spacepilot_enterprise)
+
+target_include_directories(${fw} PRIVATE src)
 
 # Extra -D flags, e.g. -DBRIDGE_EXTRA_DEFS="-DBRIDGE_DEBUG=2;-DBRIDGE_USB_PID=0xc632"
 if (BRIDGE_EXTRA_DEFS)
-    target_compile_options(spacepilot_bridge PRIVATE ${BRIDGE_EXTRA_DEFS})
+    target_compile_options(${fw} PRIVATE ${BRIDGE_EXTRA_DEFS})
 endif()
 
-target_compile_options(spacepilot_bridge PRIVATE -Wall -Wextra)
+target_compile_options(${fw} PRIVATE -Wall -Wextra)
 
-target_link_libraries(spacepilot_bridge
+target_link_libraries(${fw}
     pico_stdlib
     pico_stdio_uart
     pico_unique_id
@@ -62,10 +78,12 @@ target_link_libraries(spacepilot_bridge
 )
 
 # stdio goes to the UART on the pins from config.h, set up explicitly in main.c
-pico_enable_stdio_usb(spacepilot_bridge 0)
-pico_enable_stdio_uart(spacepilot_bridge 0)
+pico_enable_stdio_usb(${fw} 0)
+pico_enable_stdio_uart(${fw} 0)
 
 # Run from RAM so that the PIO USB host is never stalled by XIP flash access.
-pico_set_binary_type(spacepilot_bridge copy_to_ram)
+pico_set_binary_type(${fw} copy_to_ram)
 
-pico_add_extra_outputs(spacepilot_bridge)
+pico_add_extra_outputs(${fw})
+
+endforeach ()

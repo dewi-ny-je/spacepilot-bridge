@@ -94,7 +94,28 @@ observing the behaviour of a device the author owns.
 | LED | The LED output report sent by the driver is forwarded to the source device. |
 | Identity | `256f:c631` "3Dconnexion SpaceMouse Pro Wireless (cabled)" — the variable under test, and the same identity [AndunHH/spacemouse](https://github.com/AndunHH/spacemouse) reports as being accepted by 3DxWare and spacenavd. |
 | Source devices | All 21 USB devices in spacenavd's table (below).  Any other HID *multi-axis controller* is accepted with the generic V3DK button map.  Keyboards and mice plugged into the host port are ignored. |
-| Not done | The SpacePilot (Pro) LCD is not driven (it lives on a separate vendor-specific interface and is simply left alone).  No battery report, the device claims to be the cabled variant.  spacenavd's *serial* devices (Spaceball 1003/2003/3003/4000, Magellan SpaceMouse, serial CadMan) are RS-232, not USB, and are out of scope. |
+| Not done | `spacepilot_bridge` does not drive the LCD; `spacepilot_enterprise` does, on the original SpacePilot only (see [below](#enterprise-build-using-the-lcd)).  The SpacePilot Pro's colour LCD is left alone.  No battery report, the device claims to be the cabled variant.  spacenavd's *serial* devices (Spaceball 1003/2003/3003/4000, Magellan SpaceMouse, serial CadMan) are RS-232, not USB, and are out of scope. |
+
+### Enterprise build: using the LCD
+
+The build also produces `spacepilot_enterprise.uf2`.  It poses as a SpaceMouse
+**Enterprise** (`256f:c633`), whose 640x150 colour screen 3DxWare draws itself,
+and shows that screen on the original SpacePilot's 240x64 monochrome LCD.
+
+* The key page is not scaled but rearranged: title bar and the twelve icons (or
+  text labels) keep their original size.  With "icons and text" only the icons
+  fit.  Any other picture is scaled down.
+* SpacePilot keys 1-6 are Enterprise keys 1-6, `L` is sent as the long press of
+  "Right" and `+` / `-` change the speed inside the bridge (20-300 %, back to
+  100 % after a restart).
+* Tested with 3DxWare 10.9.17 on Windows 11 and one SpacePilot: motion, LCD,
+  keys 1-6, Fit and `+` / `-`.  The T, L, R and F keys are dead on that unit, so
+  the view keys, and the long press for `L` in particular, are **untested** here.
+* If 3DxWare offers a firmware update for the "Enterprise", decline it.
+
+`tools/lcd_diag.py` (Windows) shows the state of the display link, the raw key
+numbers (`keys`), the pictures received (`dump`), and restarts the board as the
+`RPI-RP2` drive (`bootloader`).
 
 ### Source devices
 
@@ -186,7 +207,7 @@ git -C lib/pico-sdk submodule update --init lib/tinyusb
 cmake -S . -B build                              # Waveshare RP2040-Zero (default)
 cmake -S . -B build -DPICO_BOARD=pico            # or: pico, pico_w
 cmake --build build
-# -> build/spacepilot_bridge.uf2
+# -> build/spacepilot_bridge.uf2, build/spacepilot_enterprise.uf2
 ```
 
 An existing SDK checkout can be used instead of the submodule by setting
@@ -298,6 +319,10 @@ src/usb_descriptors.c the emulated SpaceMouse Pro Wireless
 src/usb_device.c      TinyUSB device callbacks (native USB -> computer)
 src/usb_host.c        TinyUSB host callbacks (PIO USB <- SpacePilot)
 src/tusb_config.h     TinyUSB configuration
-test/                 host-side unit tests of the translation core
+src/enterprise.[ch]   Enterprise build: display interface, diagnostics
+src/lcd.[ch]          Enterprise picture -> SpacePilot LCD (no hardware dependencies)
+src/inflate.[ch]      raw-deflate decoder
+tools/lcd_diag.py     diagnostics for the Enterprise build
+test/                 host-side unit tests of the translation core and the LCD code
 docs/                 hardware and protocol notes
 ```

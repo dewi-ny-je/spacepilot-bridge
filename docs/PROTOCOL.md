@@ -4,8 +4,11 @@ The findings of the compatibility study described in the
 [README](../README.md): what the bridge translates between, and where each
 piece of information comes from.  Every detail below was derived from published
 open-source projects or from observing a device the author owns; no vendor
-software was decompiled and none is reproduced here.  All multi-byte values are
-little-endian.
+software was decompiled and none is reproduced here.  The one exception to
+"published sources" is the [Enterprise build](#target-spacemouse-enterprise-256fc633):
+its key numbers come from 3DxWare's configuration files, and its display
+interface GUIDs from searching a 3DxWare DLL for constants.  All multi-byte
+values are little-endian.
 
 ## Source: SpacePilot (046d:c625) and SpacePilot Pro (046d:c629)
 
@@ -62,8 +65,8 @@ The SpacePilot Pro has two USB interfaces:
   motion and the 31 keys.  This is what the bridge attaches to.
 
 The original SpacePilot has a monochrome LCD driven by HID feature reports (see
-[3dxdisp](https://github.com/jtsiomb/3dxdisp)); the bridge never sends feature
-reports, so the LCD is left alone.
+[3dxdisp](https://github.com/jtsiomb/3dxdisp)).  Only the `spacepilot_enterprise`
+build sends them.
 
 ### Input reports (device → bridge)
 
@@ -130,6 +133,38 @@ Behaviour reproduced by the bridge:
 Not reproduced: the battery report (ID 0x17) of the wireless variants and the
 vendor-defined collection the real device also exposes.  The AndunHH project
 gets by without them, using the same VID/PID.
+
+## Target: SpaceMouse Enterprise, 256f:c633
+
+Used by the `spacepilot_enterprise` build.  The interface layout, control
+requests and picture format come from the documentation and USB captures of
+[SpaceLCD](https://github.com/TheHoodedFoot/SpaceLCD).
+
+| Interface | Content |
+| --- | --- |
+| 0 | vendor specific, bulk OUT 0x01: display |
+| 1 | HID: motion, keys, LED, display settings |
+| 2 | HID, vendor page 0xFF42: this project's diagnostics, not in the real device |
+
+**Keys.**  Reports 0x1C (short press) and 0x1D (long press) with key numbers
+(V3DK bit + 1).  IDs and numbers are from the `ID_ProductID_C633` entry of
+3DxWare's `Base.xml`.  The layout, six `uint16`, is an inference that works with
+3DxWare 10.9.17; report 0x1D has not been confirmed.
+
+**Display.**  Each picture is a 512-byte header (byte 0: effect, byte 1: 0x0F,
+bytes 2-3: payload length) and a raw-deflate 640x150 BGR565 bitmap.  Effect 0x18
+is an overlay in which zero pixels are transparent.  Windows has to load WinUSB
+for the interface, which the firmware requests with Microsoft OS 2.0
+descriptors.  3DxWare finds it by device interface GUID.  Three candidates found
+in its `HIDDev.dll` are registered: `{D3492828-4138-4FD4-B3EC-DB99135EAE86}` alone
+did not work, together with `{0519129B-586C-413B-AD97-714E914539AB}` and
+`{2652523E-F2ED-448D-85BE-ED940F934EB6}` it does; which of those two is needed was
+not determined.
+
+**SpacePilot LCD.**  Feature reports as documented by
+[3dxdisp](https://github.com/jtsiomb/3dxdisp): 0x0C (row, column, 0) sets the
+position, 0x0D writes 7 columns of 8 pixels, 0x0E up to three (count, pattern)
+pairs.  The least significant bit is the top pixel, 1 is dark.
 
 ## The bridge
 

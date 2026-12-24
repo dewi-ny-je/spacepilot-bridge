@@ -9,6 +9,19 @@
 #include "bridge.h"
 #include "config.h"
 #include "usb_host.h"
+#if BRIDGE_ENTERPRISE
+#include "enterprise.h"
+#include "lcd.h"
+
+#define LCD_MAX_FAILURES 50   /* in a row, then leave the device alone */
+#define LCD_MOTION_MS    60   /* cap in use: ... */
+#define LCD_MOTION_GAP   8    /* ... at most one LCD report per this many ms */
+
+lcd_link_t lcd_link;
+static uint8_t lcd_buf[8];
+static uint8_t lcd_fail_run;
+static uint32_t lcd_last_ms;
+#endif
 
 #if BRIDGE_DEBUG >= 1
 #define LOG(...) printf(__VA_ARGS__)
@@ -76,6 +89,12 @@ void tuh_hid_mount_cb(uint8_t dev_addr, uint8_t instance, uint8_t const *desc_re
     h.dev_addr = dev_addr;
     h.instance = instance;
     h.xfer_busy = false;
+#if BRIDGE_ENTERPRISE
+    lcd_link.is_spacepilot = vid == 0x046d && pid == 0xc625;
+    lcd_link.disabled = 0;
+    lcd_fail_run = 0;
+    lcd_invalidate();
+#endif
 
     if (!tuh_hid_receive_report(dev_addr, instance)) {
         LOG("usb_host: cannot request report\n");
@@ -110,6 +129,20 @@ void tuh_hid_set_report_complete_cb(uint8_t dev_addr, uint8_t instance, uint8_t 
     (void) report_id;
     (void) report_type;
     (void) len;
+#if BRIDGE_ENTERPRISE
+    if (report_type == HID_REPORT_TYPE_FEATURE) {
+        if (len > 0) {
+            lcd_link.ok++;
+            lcd_fail_run = 0;
+        } else {
+            lcd_link.failed++;
+            lcd_invalidate();
+            if (++lcd_fail_run >= LCD_MAX_FAILURES) {
+                lcd_link.disabled = 1;
+            }
+        }
+    }
+#endif
     h.xfer_busy = false;
 }
 
@@ -134,6 +167,24 @@ void usb_host_task(void)
             h.led_pending = false;
         }
     }
+#if BRIDGE_ENTERPRISE
+    if (h.attached && !h.xfer_busy && lcd_link.is_spacepilot && !lcd_link.disabled) {
+        uint32_t now = now_ms();
+        if (now - h.last_activity_ms < LCD_MOTION_MS && now - lcd_last_ms < LCD_MOTION_GAP) {
+            return; /* motion goes first */
+        }
+        uint8_t n = lcd_next_packet(lcd_buf);
+        if (n > 0) {
+            lcd_last_ms = now;
+            /* set before the call: completion may come at any time after it */
+            h.xfer_busy = true;
+            if (!tuh_hid_set_report(h.dev_addr, h.instance, lcd_buf[0], HID_REPORT_TYPE_FEATURE, lcd_buf, n)) {
+                h.xfer_busy = false;
+                lcd_invalidate();
+            }
+        }
+    }
+#endif
 }
 
 uint32_t usb_host_last_activity_ms(void)
